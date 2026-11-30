@@ -1,5 +1,5 @@
-import { PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems } from './license/github-obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { DEFAULT_LAYOUT, MAX_DEPTH, type Layout } from './outline';
 import { PRO_UI } from './pro';
 import type OpmlNoteImportPlugin from './main';
@@ -19,5 +19,5 @@ export class OpmlNoteImportSettingTab extends PluginSettingTab {
 		return [...this.productSettingDefinitions(), ...helloSettingItems()];
 	}
 
-	productSettingDefinitions(): SettingDefinitionItem[] { return this.importer.pro ? sponsorsSettingItems(this.importer.pro, PRO_UI).map((item) => 'type' in item && item.type === 'group' ? { ...item, heading: undefined } : item) : []; }
+	productSettingDefinitions(): SettingDefinitionItem[] { return [{ name: 'Pro catalog value', visible: () => !this.importer.pro || proNoticeKind(this.importer.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'opml-note-import', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.importer.pro ? sponsorsSettingItems(this.importer.pro, PRO_UI).map((item) => 'type' in item && item.type === 'group' ? { ...item, heading: undefined } : item) : [])]; }
 }
