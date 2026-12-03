@@ -23,14 +23,15 @@ export default class OpmlNoteImportPlugin extends Plugin {
 		this.addCommand({ id: 'import-opml', name: 'Import an outline file', callback: () => this.openImport() });
 		this.app.workspace.onLayoutReady(() => { if (this.stopped) return; void pro.refresh(); this.registerInterval(window.setInterval(() => void pro.refresh(), 6 * 60 * 60 * 1000)); });
 	}
-	onunload(): void { this.stopped = true; for (const dialog of this.dialogs) dialog.close(); resetPro(); }
+	onunload(): void { this.stopped = true; for (const dialog of [...this.dialogs]) dialog.close(); this.dialogs.clear(); this.pro = null; resetPro(); }
 	async loadSettings(): Promise<void> { this.settings = normalizeSettings(await this.loadData()); }
 	async saveSettings(): Promise<void> { await this.saveData(this.settings); }
 	openImport(source?: string): void { const dialog = new ImportModal(this, source); this.dialogs.add(dialog); dialog.open(); }
 	removeDialog(dialog: ImportModal): void { this.dialogs.delete(dialog); }
 	async preview(source: string, layout: Layout): Promise<ImportPlan> {
 		const options = cleanLayout({ ...layout });
-		const file = this.app.vault.getAbstractFileByPath(normalizePath(source));
+		const normalizedSource = normalizePath((typeof source === 'string' ? source : '').trim().replace(/\\/g, '/'));
+		const file = normalizedSource ? this.app.vault.getAbstractFileByPath(normalizedSource) : null;
 		if (!(file instanceof TFile) || file.extension.toLowerCase() !== 'opml') throw new Error('Select an OPML file in the vault.');
 		const plan = planImport(await this.readOutline(file), file.path, options, this.app.vault.getAllLoadedFiles().map((f) => f.path));
 		for (const note of plan.notes) {
@@ -96,7 +97,7 @@ export class ImportModal extends Modal {
 	private revision = 0;
 	constructor(private importer: OpmlNoteImportPlugin, source?: string) { super(importer.app); this.source = source ?? ''; this.layout = { ...importer.settings.layout }; }
 	onOpen(): void { this.setTitle('Import an outline'); this.contentEl.addClass('opml-note-import'); this.draw(); this.release = onProChange(() => this.draw()); }
-	onClose(): void { this.revision++; this.release?.(); this.contentEl.empty(); this.importer.removeDialog(this); }
+	onClose(): void { this.revision++; this.release?.(); this.release = null; this.contentEl.empty(); this.importer.removeDialog(this); }
 	private draw(): void {
 		this.revision++; this.contentEl.empty(); const el = this.contentEl;
 		el.createEl('p', { text: 'One note per item at the chosen level. Nested items stay in order. Existing notes are skipped.' });
@@ -105,7 +106,7 @@ export class ImportModal extends Modal {
 		new Setting(el).setName('Source file').addDropdown((d) => { d.addOption('', 'Select a file'); for (const f of files) d.addOption(f.path, f.path); d.setValue(this.source).onChange((v) => { this.source = v; this.invalidate(); }); });
 		new Setting(el).setName('Destination folder').addText((t) => t.setValue(this.layout.folder).onChange((v) => { this.layout.folder = v; this.invalidate(); }));
 		new Setting(el).setName('File name prefix').addText((t) => t.setValue(this.layout.prefix).onChange((v) => { this.layout.prefix = v; this.invalidate(); }));
-		new Setting(el).setName('Note level').setDesc('Level 1 makes one note for each root item. A higher level makes one note for each item at that level.').addDropdown((d) => { for (let n = 1; n <= MAX_DEPTH; n++) d.addOption(String(n), n === 1 ? '1 (root items)' : String(n)); d.setValue(String(this.layout.depth)).onChange((v) => { this.layout.depth = Number(v); this.invalidate(); }); });
+		new Setting(el).setName('Note level').setDesc('Level 1 makes one note for each root item. A higher level makes one note for each item at that level.').addDropdown((d) => { for (let n = 1; n <= MAX_DEPTH; n++) d.addOption(String(n), n === 1 ? '1 (root items)' : String(n)); d.setValue(String(this.layout.depth)).onChange((v) => { const parsed = Number(v); this.layout.depth = Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_DEPTH ? parsed : 1; this.invalidate(); }); });
 		new Setting(el).setName('Source properties').setDesc('Add the source path and root number to each new note. A level above 1 also adds the level and parent items.').addToggle((t) => t.setValue(this.layout.includeSource).onChange((v) => { this.layout.includeSource = v; this.invalidate(); }));
 		new Setting(el).setName('Preview and import').addButton((b) => b.setButtonText('Preview').onClick(() => this.showPreview())).addButton((b) => b.setButtonText('Import notes').setCta().onClick(async () => {
 			b.setDisabled(true); this.revision++;
@@ -131,7 +132,7 @@ export class ImportModal extends Modal {
 		try {
 			const plan = await this.importer.preview(this.source, this.layout); if (revision !== this.revision) return;
 			this.output.empty(); this.output.createEl('p', { text: `${plan.notes.length} ${this.layout.depth === 1 ? 'root notes' : `notes from level ${this.layout.depth}`}. ${plan.notes.filter((n) => n.status === 'skip').length} existing paths will be skipped.` });
-			for (const note of plan.notes) { const detail = this.output.createEl('details'); detail.createEl('summary', { text: `${note.path} — ${note.status}${note.duplicate ? ' — name conflict, numbered suffix' : ''}` }); detail.createEl('pre', { text: note.content }); }
+			for (const note of plan.notes) { const detail = this.output.createEl('details'); detail.createEl('summary', { text: `${note.path} (${note.status}${note.duplicate ? ', name conflict, numbered suffix' : ''})` }); detail.createEl('pre', { text: note.content }); }
 			for (const warning of plan.warnings) this.output.createEl('p', { text: warning });
 			this.output.scrollIntoView({ block: 'nearest' });
 		} catch (error) { if (revision === this.revision) this.showError(error); }

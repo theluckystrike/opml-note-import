@@ -7,8 +7,14 @@ export interface ImportPlan { notes: PlannedNote[]; warnings: string[] }
 export const MAX_DEPTH = 6;
 export const DEFAULT_LAYOUT: Layout = { folder: 'OPML imports', prefix: '', includeSource: true, depth: 1 };
 
+/** Strip a leading UTF-8 BOM if present. */
+function stripBom(text: string): string {
+	return text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
+}
+
 /** The encoding label of the XML declaration, or null when the file has none. */
 export function declaredEncoding(xml: string): string | null {
+	if (!xml) return null;
 	return /^\uFEFF?<\?xml\s[^?>]*?\bencoding\s*=\s*["']([A-Za-z][\w.:-]*)["']/.exec(xml)?.[1] ?? null;
 }
 
@@ -40,7 +46,11 @@ function checkXml(xml: string): void {
 }
 
 export function safeName(text: string): string {
-	let name = Array.from(text.normalize('NFC'), (c) => c.charCodeAt(0) < 32 ? ' ' : c).join('').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+	const raw = typeof text === 'string' ? text : '';
+	let name = Array.from(raw.normalize('NFC'), (c) => {
+		const code = c.charCodeAt(0);
+		return code < 32 || code === 127 || code === 0xFEFF ? ' ' : c;
+	}).join('').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim();
 	// Leave room for the extension and a duplicate suffix on byte-limited file systems.
 	let bytes = 0;
 	name = Array.from(name).slice(0, 100).filter((c) => { bytes += new TextEncoder().encode(c).length; return bytes <= 240; }).join('').replace(/[. ]+$/g, '');
@@ -50,12 +60,13 @@ export function safeName(text: string): string {
 	return name;
 }
 export function cleanLayout(layout: Layout): Layout {
-	const folder = normalizePath(layout.folder.trim());
+	const rawFolder = typeof layout?.folder === 'string' ? layout.folder : '';
+	const folder = normalizePath(rawFolder.trim().replace(/\\/g, '/'));
 	if (Array.from(folder).some((c) => c.charCodeAt(0) < 32) || folder.split('/').some((s) => s === '..' || s === '.' || /[:*?"<>|]/.test(s)) || folder.split('/').some((s) => s.startsWith('.'))) throw new Error('Use a vault folder path without reserved characters or dot segments.');
 	// Saved layouts and old callers have no level. Treat that as level 1.
-	const depth = layout.depth ?? 1;
+	const depth = layout?.depth ?? 1;
 	if (!Number.isInteger(depth) || depth < 1 || depth > MAX_DEPTH) throw new Error(`Use a level from 1 to ${MAX_DEPTH}.`);
-	return { folder, prefix: layout.prefix, includeSource: layout.includeSource, depth };
+	return { folder, prefix: typeof layout?.prefix === 'string' ? layout.prefix : '', includeSource: Boolean(layout?.includeSource), depth };
 }
 function literal(text: string): string {
 	return text.replace(/\\/g, '\\\\').replace(/([`*_{}[\]<>#!|%])/g, '\\$1').replace(/\r\n?/g, '\n');
@@ -74,8 +85,10 @@ export function renderItem(root: OutlineItem): string {
 	return lines.join('\n').trimEnd() + '\n';
 }
 export function planImport(xml: string, source = 'Outline.opml', layout: Layout = DEFAULT_LAYOUT, existing: string[] = []): ImportPlan {
-	checkXml(xml);
-	const doc = new DOMParser().parseFromString(xml, 'application/xml');
+	if (typeof xml !== 'string') throw new Error('Invalid XML: the document is incomplete.');
+	const cleanXml = stripBom(xml);
+	checkXml(cleanXml);
+	const doc = new DOMParser().parseFromString(cleanXml, 'application/xml');
 	const error = doc.querySelector('parsererror');
 	if (error) throw new Error(`Invalid XML: ${error.textContent ?? 'parse error'}`);
 	if (doc.documentElement?.tagName !== 'opml') throw new Error('The document must have an opml root.');
@@ -123,6 +136,8 @@ export function planImport(xml: string, source = 'Outline.opml', layout: Layout 
 	return { notes, warnings };
 }
 export function compareText(before: string, after: string): { status: 'unchanged' | 'changed'; added: string[]; removed: string[] } {
-	const a = before.split('\n'), b = after.split('\n');
-	return { status: before === after ? 'unchanged' : 'changed', added: b.filter((line) => !a.includes(line)), removed: a.filter((line) => !b.includes(line)) };
+	const normBefore = (typeof before === 'string' ? before : '').replace(/\r\n?/g, '\n');
+	const normAfter = (typeof after === 'string' ? after : '').replace(/\r\n?/g, '\n');
+	const a = normBefore.split('\n'), b = normAfter.split('\n');
+	return { status: normBefore === normAfter ? 'unchanged' : 'changed', added: b.filter((line) => !a.includes(line)), removed: a.filter((line) => !b.includes(line)) };
 }

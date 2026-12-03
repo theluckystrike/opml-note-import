@@ -3,7 +3,7 @@ import { App } from 'obsidian-test-mocks/obsidian';
 import OpmlNoteImportPlugin from '../src/main';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings';
 import { bindPro, resetPro } from '../src/pro';
-import { DEFAULT_LAYOUT, compareText, planImport } from '../src/outline';
+import { DEFAULT_LAYOUT, cleanLayout, compareText, declaredEncoding, planImport, safeName } from '../src/outline';
 import manifest from '../manifest.json';
 const XML = '<opml><body><outline text="A"><outline text="one"/></outline><outline text="B" note="Detail"/></body></opml>';
 function plugin(files: Record<string, string> = { 'Outline.opml': XML }) { return new OpmlNoteImportPlugin(App.createConfigured__({ files }) as never, manifest as never); }
@@ -21,4 +21,30 @@ describe('vault import', () => {
  it('classifies changed and unchanged text', () => { expect(compareText('A\n', 'A\n').status).toBe('unchanged'); expect(compareText('A\n', 'B\n')).toEqual({ status: 'changed', added: ['B'], removed: ['A'] }); });
  it('makes no request for feeds or external declarations', () => { const fetch = vi.spyOn(globalThis, 'fetch'); try { planImport('<opml><body><outline text="Feed" xmlUrl="https://example.invalid/feed"/></body></opml>'); expect(() => planImport('<!DOCTYPE opml SYSTEM "https://example.invalid/entity"><opml><body/></opml>')).toThrow('DOCTYPE'); expect(fetch).not.toHaveBeenCalled(); } finally { fetch.mockRestore(); } });
  it('rejects size and depth limits', () => { expect(() => planImport(' '.repeat(2_000_001))).toThrow('2 MB'); expect(() => planImport('<opml><body>' + '<outline>'.repeat(100) + '</outline>'.repeat(100) + '</body></opml>')).toThrow('100 level'); });
+ it('handles UTF-8 BOM in XML input and note titles', () => {
+  const plan = planImport(`\uFEFF<?xml version="1.0" encoding="UTF-8"?>${XML}`);
+  expect(plan.notes.map((n) => n.path)).toEqual(['OPML imports/A.md', 'OPML imports/B.md']);
+  expect(safeName('\uFEFFTitle\x7F')).toBe('Title');
+  expect(declaredEncoding('')).toBeNull();
+ });
+ it('normalizes CRLF line endings in compareText', () => {
+  expect(compareText('# A\r\n\r\n- one\r\n', '# A\n\n- one\n')).toEqual({ status: 'unchanged', added: [], removed: [] });
+  expect(compareText('# A\r\n- old\r\n', '# A\n- new\n')).toEqual({ status: 'changed', added: ['- new'], removed: ['- old'] });
+ });
+ it('normalizes Windows backslash paths and blocks Windows traversal', async () => {
+  expect(cleanLayout({ ...DEFAULT_LAYOUT, folder: 'Notes\\Sub' }).folder).toBe('Notes/Sub');
+  expect(() => cleanLayout({ ...DEFAULT_LAYOUT, folder: '..\\private' })).toThrow('Use a vault folder');
+  expect(() => cleanLayout({ ...DEFAULT_LAYOUT, depth: Number.NaN })).toThrow('Use a level');
+  const p = plugin({ 'Folder/Outline.opml': XML });
+  const plan = await p.preview('Folder\\Outline.opml', DEFAULT_LAYOUT);
+  expect(plan.notes[0]?.path).toBe('OPML imports/A.md');
+  await expect(p.preview('', DEFAULT_LAYOUT)).rejects.toThrow('Select an OPML file');
+ });
+ it('guards unload lifecycle and rejects imports after onunload', async () => {
+  const p = plugin();
+  p.openImport('Outline.opml');
+  p.onunload();
+  expect(p.pro).toBeNull();
+  await expect(p.runImport('Outline.opml', DEFAULT_LAYOUT)).rejects.toThrow('stopped');
+ });
 });
