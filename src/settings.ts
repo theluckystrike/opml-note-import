@@ -19,5 +19,26 @@ export class OpmlNoteImportSettingTab extends PluginSettingTab {
 		return [...this.productSettingDefinitions(), ...helloSettingItems()];
 	}
 
-	productSettingDefinitions(): SettingDefinitionItem[] { return [{ name: 'Pro catalog value', visible: () => !this.importer.pro || proNoticeKind(this.importer.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'opml-note-import', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.importer.pro ? sponsorsSettingItems(this.importer.pro, PRO_UI).map((item) => 'type' in item && item.type === 'group' ? { ...item, heading: undefined } : item) : [])]; }
+	productSettingDefinitions(): SettingDefinitionItem[] {
+		return [
+			{
+				name: 'Pro catalog value',
+				visible: () => !this.importer.pro || proNoticeKind(this.importer.pro) === 'pitch',
+				render: (setting: Setting) => {
+					setting.settingEl.empty();
+					renderProValueCard(setting.settingEl, {
+						pluginId: 'opml-note-import',
+						surface: 'settings',
+						detail: PRO_UI.proSummary,
+						proFeatures: [
+							'Save up to 50 named import layout presets (folder, prefix, note level, and source properties)',
+							'Apply saved layout presets in one click when importing new OPML outlines',
+							'Preview repeated imports with line-level diffs showing new, changed, unchanged, and blocked paths',
+						],
+					});
+				},
+			},
+			...(this.importer.pro ? sponsorsSettingItems(this.importer.pro, PRO_UI).map((item) => 'type' in item && item.type === 'group' ? { ...item, heading: undefined } : item) : []),
+		];
+	}
 }
