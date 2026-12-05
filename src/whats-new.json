@@ -1,9 +1,10 @@
 {
 	"id": "opml-note-import",
 	"name": "OPML Note Import",
-	"version": "1.2.7",
+	"version": "1.2.11",
 	"changes": [
-		"The Pro notice of OPML Note Import now says that one payment turns on Pro in every NoteMods plugin."
+		"Outlines with blank text now fall back to the title attribute or Untitled instead of creating an empty heading.",
+		"The import preview panel now exposes live region and alert roles with clean error messages and singular or plural counts."
 	],
 	"tip": "Choose level 2 or higher when one root item holds the whole outline.",
 	"thanks": "Hi, I am Michael, a solo developer in Poland. OPML Note Import is one of over 100 small plugins that I make. Thank you for moving your notes into Obsidian with it.",

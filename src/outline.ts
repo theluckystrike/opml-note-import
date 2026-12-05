@@ -105,7 +105,10 @@ export function planImport(xml: string, source = 'Outline.opml', layout: Layout 
 		}
 		const children: OutlineItem[] = [];
 		for (const child of Array.from(e.children)) { if (child.tagName !== 'outline') throw new Error('Only outline elements can occur inside an outline.'); children.push(read(child)); }
-		return { text: e.getAttribute('text') ?? 'Untitled', notes, urls, children };
+		const rawText = e.getAttribute('text');
+		const fallbackTitle = e.getAttribute('title');
+		const text = rawText && rawText.trim() ? rawText : (fallbackTitle && fallbackTitle.trim() ? fallbackTitle : 'Untitled');
+		return { text, notes, urls, children };
 	};
 	const roots = Array.from(bodies[0]!.children).map((e) => { if (e.tagName !== 'outline') throw new Error('Only outline elements can occur inside the body.'); return read(e); });
 	const options = cleanLayout(layout); const used = new Set<string>();

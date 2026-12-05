@@ -113,7 +113,7 @@ export class ImportModal extends Modal {
 			try { const result = await this.importer.runImport(this.source, this.layout); this.output.empty(); this.output.createEl('pre', { text: `Created ${result.created.length} notes. Skipped ${result.skipped.length}. Errors ${result.errors.length}.\n\n${[...result.created.map((p) => 'Created: ' + p), ...result.skipped.map((p) => 'Skipped: ' + p), ...result.errors, ...result.warnings].join('\n')}` }); this.importer.settings.layout = { ...this.layout }; await this.importer.saveSettings(); }
 			catch (error) { this.showError(error); } finally { b.setDisabled(false); }
 		}));
-		this.output = el.createDiv({ cls: 'opml-note-import-output' }); this.output.createEl('p', { text: files.length ? 'Select Preview to inspect names and text.' : 'Copy an .opml file into the vault, then open this command again.' });
+		this.output = el.createDiv({ cls: 'opml-note-import-output', attr: { 'aria-live': 'polite' } }); this.output.createEl('p', { text: files.length ? 'Select Preview to inspect names and text.' : 'Copy an .opml file into the vault, then open this command again.' });
 		const proControls = el.createEl('details', { cls: 'opml-note-import-pro' }); proControls.createEl('summary', { text: 'Pro layouts and repeat preview' });
 		new Setting(proControls).setName('Pro layout presets').setDesc(isPro() ? 'Save the folder, prefix, level and source property option.' : proText('Saved layouts and repeat previews need Pro.')).addDropdown((d) => { d.addOption('', 'Select a preset'); if (isPro()) for (const p of this.importer.settings.presets) d.addOption(p.name, p.name); d.setDisabled(!isPro()).onChange((v) => { if (!isPro()) return; const p = this.importer.settings.presets.find((x) => x.name === v); if (p) { this.layout = { folder: p.folder, prefix: p.prefix, includeSource: p.includeSource, depth: p.depth }; this.draw(); } }); });
 		let presetName = '';
@@ -126,12 +126,15 @@ export class ImportModal extends Modal {
 		}));
 	}
 	private invalidate(): void { this.revision++; this.output.empty(); this.output.createEl('p', { text: 'The options changed. Select preview again.' }); }
-	private showError(error: unknown): void { this.output.empty(); this.output.createEl('p', { cls: 'opml-note-import-error', text: String(error) }); }
+	private showError(error: unknown): void { this.output.empty(); this.output.createEl('p', { cls: 'opml-note-import-error', text: error instanceof Error ? error.message : String(error), attr: { role: 'alert' } }); }
 	async showPreview(): Promise<void> {
 		const revision = ++this.revision;
 		try {
 			const plan = await this.importer.preview(this.source, this.layout); if (revision !== this.revision) return;
-			this.output.empty(); this.output.createEl('p', { text: `${plan.notes.length} ${this.layout.depth === 1 ? 'root notes' : `notes from level ${this.layout.depth}`}. ${plan.notes.filter((n) => n.status === 'skip').length} existing paths will be skipped.` });
+			const count = plan.notes.length;
+			const skipped = plan.notes.filter((n) => n.status === 'skip').length;
+			const noteLabel = this.layout.depth === 1 ? (count === 1 ? 'root note' : 'root notes') : (count === 1 ? `note from level ${this.layout.depth}` : `notes from level ${this.layout.depth}`);
+			this.output.empty(); this.output.createEl('p', { text: `${count} ${noteLabel}. ${skipped} ${skipped === 1 ? 'existing path' : 'existing paths'} will be skipped.` });
 			for (const note of plan.notes) { const detail = this.output.createEl('details'); detail.createEl('summary', { text: `${note.path} (${note.status}${note.duplicate ? ', name conflict, numbered suffix' : ''})` }); detail.createEl('pre', { text: note.content }); }
 			for (const warning of plan.warnings) this.output.createEl('p', { text: warning });
 			this.output.scrollIntoView({ block: 'nearest' });

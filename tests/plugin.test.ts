@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from 'obsidian-test-mocks/obsidian';
-import OpmlNoteImportPlugin from '../src/main';
+import OpmlNoteImportPlugin, { ImportModal } from '../src/main';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/settings';
 import { bindPro, resetPro } from '../src/pro';
 import { DEFAULT_LAYOUT, cleanLayout, compareText, declaredEncoding, planImport, safeName } from '../src/outline';
@@ -46,5 +46,23 @@ describe('vault import', () => {
   p.onunload();
   expect(p.pro).toBeNull();
   await expect(p.runImport('Outline.opml', DEFAULT_LAYOUT)).rejects.toThrow('stopped');
+ });
+ it('falls back to title or Untitled when outline text is empty or whitespace', () => {
+  const plan = planImport('<opml><body><outline text="   " title="From Title"/><outline text=""/></body></opml>');
+  expect(plan.notes.map((n) => n.path)).toEqual(['OPML imports/From Title.md', 'OPML imports/Untitled.md']);
+  expect(plan.notes[0]?.content).toContain('# From Title');
+  expect(plan.notes[1]?.content).toContain('# Untitled');
+ });
+ it('announces preview output and errors with accessible ARIA roles', async () => {
+  const p = plugin({});
+  const modal = new ImportModal(p);
+  modal.open();
+  const output = modal.contentEl.querySelector('.opml-note-import-output');
+  expect(output?.getAttribute('aria-live')).toBe('polite');
+  await modal.showPreview();
+  const err = modal.contentEl.querySelector('.opml-note-import-error');
+  expect(err?.getAttribute('role')).toBe('alert');
+  expect(err?.textContent).toBe('Select an OPML file in the vault.');
+  modal.close();
  });
 });
